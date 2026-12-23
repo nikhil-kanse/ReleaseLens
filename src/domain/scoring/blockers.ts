@@ -1,6 +1,7 @@
 import type {
   BugItem,
   ComplianceCheck,
+  DataIssue,
   Platform,
   PlatformScope,
   PlatformSnapshot,
@@ -11,7 +12,7 @@ import type { BlockerFinding, EvidenceGap, ScoringPolicy, WarningFinding } from 
 import { safePctChange } from './curves';
 import { hasValidSuiteCounts } from './normalizeRelease';
 
-const SUITE_LABELS: Record<QaSuiteKey, string> = {
+export const SUITE_LABELS: Record<QaSuiteKey, string> = {
   smoke: 'Smoke',
   criticalFlows: 'Critical Flows',
   regression: 'Regression',
@@ -55,6 +56,7 @@ export function evaluatePlatformBlockersAndEvidence(
   complianceChecks: ComplianceCheck[],
   policy: ScoringPolicy,
   baselineRequired: boolean,
+  dataIssues: DataIssue[] = [],
 ): {
   hardBlockers: BlockerFinding[];
   evidenceGaps: EvidenceGap[];
@@ -65,7 +67,20 @@ export function evaluatePlatformBlockersAndEvidence(
   const evidenceGaps: EvidenceGap[] = [];
   const warnings: WarningFinding[] = [];
 
-  // EV-9: Malformed defect metadata (unknown severity, status, or platform) must never silently pass
+  // EV-3, EV-6, EV-7, EV-8 & EV-9: Input that normalization could not read
+  for (const issue of dataIssues) {
+    if (issue.platform !== 'all' && issue.platform !== platform) continue;
+    evidenceGaps.push({
+      ruleId: issue.ruleId,
+      title: issue.title,
+      platform,
+      observed: issue.observed,
+      required: 'Complete, readable release data',
+      remediationHint: 'Re-export the release data and re-evaluate.',
+    });
+  }
+
+  // EV-9: Malformed defect metadata (unknown severity, status, platform, or flag) must never silently pass
   const validSeverities = new Set(['P0', 'P1', 'P2']);
   const validPlatforms = new Set(['android', 'ios']);
   const validStatuses = new Set(['open', 'workaround', 'resolved', 'deferred']);
@@ -73,7 +88,8 @@ export function evaluatePlatformBlockersAndEvidence(
     const hasBadSeverity = !validSeverities.has(bug.severity);
     const hasBadPlatform = bug.platforms.some((p) => !validPlatforms.has(p));
     const hasBadStatus = !validStatuses.has(bug.status);
-    if (hasBadSeverity || hasBadPlatform || hasBadStatus) {
+    const hasBadFlag = typeof bug.isReleaseBlocker !== 'boolean';
+    if (hasBadSeverity || hasBadPlatform || hasBadStatus || hasBadFlag) {
       evidenceGaps.push({
         ruleId: 'EV-9',
         title: `Malformed defect metadata (${bug.id})`,
@@ -82,10 +98,11 @@ export function evaluatePlatformBlockersAndEvidence(
           hasBadSeverity ? `severity=${String(bug.severity)}` : '',
           hasBadStatus ? `status=${String(bug.status)}` : '',
           hasBadPlatform ? `platforms=${bug.platforms.join(',')}` : '',
+          hasBadFlag ? `isReleaseBlocker=${String(bug.isReleaseBlocker)}` : '',
         ]
           .filter(Boolean)
           .join(', '),
-        required: 'Valid severity (P0/P1/P2), status, and platform (android/ios)',
+        required: 'Valid severity (P0/P1/P2), status, platform (android/ios), and release-blocker flag',
         remediationHint: 'Fix malformed defect fields before authorizing release.',
       });
     }
@@ -96,7 +113,7 @@ export function evaluatePlatformBlockersAndEvidence(
     (b) =>
       b.platforms.some((p) => !validPlatforms.has(p)) &&
       (b.severity === 'P0' || b.isReleaseBlocker) &&
-      isBugActive(b),
+      b.status !== 'resolved',
   );
   if (unknownPlatformBlockers.length > 0) {
     hardBlockers.push({
@@ -386,8 +403,8 @@ export function evaluatePlatformBlockersAndEvidence(
         title: baseline ? 'Incomplete baseline telemetry' : 'No baseline release to compare against',
         platform,
         observed: baseline ? `Missing: ${missingBaselineFields.join(', ')}` : 'No usable baseline',
-        required: 'A different release with Cold Start p95 and Binary Size metrics',
-        remediationHint: 'Select a baseline release with complete performance telemetry.',
+        required: 'A different, already released version that is not newer, with Cold Start p95 and Binary Size metrics',
+        remediationHint: 'Select a released baseline with complete performance telemetry.',
       });
     }
   }
@@ -395,6 +412,17 @@ export function evaluatePlatformBlockersAndEvidence(
   // HB-6 & EV-7: Required compliance checks
   const appliesHere = (c: { platform: PlatformScope }) =>
     c.platform === 'all' || c.platform === platform;
+  for (const check of complianceChecks) {
+    if (['android', 'ios', 'all'].includes(check.platform)) continue;
+    evidenceGaps.push({
+      ruleId: 'EV-7',
+      title: `Compliance check on an unknown platform: ${check.label}`,
+      platform,
+      observed: `platform=${String(check.platform)}`,
+      required: 'Valid platform (android/ios/all)',
+      remediationHint: 'Correct the platform of this compliance record.',
+    });
+  }
   const requiredChecks = thresholds.requiredComplianceChecks.filter(appliesHere);
   const platformChecks = complianceChecks.filter(appliesHere);
 

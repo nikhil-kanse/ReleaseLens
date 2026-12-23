@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { syntheticReleaseProvider } from './data/syntheticReleases';
 import { DEMO_DEFAULT_POLICY, clonePolicy } from './domain/scoring/policy';
+import { isEligibleBaseline } from './domain/scoring/baseline';
 import { evaluateRelease } from './domain/scoring/evaluateRelease';
 import { normalizeRelease } from './domain/scoring/normalizeRelease';
 import {
@@ -31,13 +32,15 @@ import { BugDetailDrawer } from './components/bugs/BugDetailDrawer';
 import { ComparisonView } from './components/quality/ComparisonView';
 import { ScoringRulesView } from './components/scoring/ScoringRulesView';
 
-/** Keeps a valid requested baseline, else the default; '' only when neither can be compared. */
+/** Keeps an eligible requested baseline, else the default; '' when neither is eligible. */
 function resolveBaselineId(releaseId: string, requestedId: string | null): string {
+  const release = syntheticReleaseProvider.getReleaseById(releaseId);
   const candidates = [requestedId, syntheticReleaseProvider.getDefaultBaselineId()];
   return (
-    candidates.find(
-      (id) => id && id !== releaseId && syntheticReleaseProvider.getReleaseById(id),
-    ) ?? ''
+    candidates.find((id) => {
+      const baseline = id ? syntheticReleaseProvider.getReleaseById(id) : undefined;
+      return release && baseline && isEligibleBaseline(release, baseline);
+    }) ?? ''
   );
 }
 

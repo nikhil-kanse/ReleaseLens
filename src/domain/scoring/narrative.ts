@@ -5,6 +5,25 @@ import type {
   Verdict,
   WarningFinding,
 } from '../../types/scoring';
+import type { PlatformScope } from '../../types/release';
+import { platformDisplayLabel } from '../../utils/formatters';
+
+/** A platform whose own score is below the minimum, with nothing else blocking it. */
+export interface ScoreFailure {
+  platform: PlatformScope;
+  compositeScore: number;
+  breakdown: CategoryScore[];
+}
+
+/** Names each failing platform with its score. A failing score never rounds up to the minimum. */
+export function describeScoreFailures(failures: ScoreFailure[], minScore: number): string {
+  const scores = failures.map(({ platform, compositeScore }) => {
+    const rounded = Math.round(compositeScore);
+    const shown = rounded < minScore ? rounded : (Math.floor(compositeScore * 10) / 10).toFixed(1);
+    return `${platformDisplayLabel(platform)} score (${shown}/100)`;
+  });
+  return `${scores.join(' and ')} below the minimum of ${minScore}`;
+}
 
 export function buildRecommendedRollout(verdict: Verdict): string {
   switch (verdict) {
@@ -25,9 +44,11 @@ export function buildNarrativeSummary(params: {
   hardBlockers: BlockerFinding[];
   evidenceGaps: EvidenceGap[];
   warnings: WarningFinding[];
-  breakdown: CategoryScore[];
+  scoreFailures: ScoreFailure[];
+  minScore: number;
 }): string {
-  const { verdict, compositeScore, hardBlockers, evidenceGaps, warnings, breakdown } = params;
+  const { verdict, compositeScore, hardBlockers, evidenceGaps, warnings, scoreFailures, minScore } =
+    params;
   const rounded = Math.round(compositeScore);
 
   if (verdict === 'NO_GO') {
@@ -40,10 +61,13 @@ export function buildNarrativeSummary(params: {
         hardBlockers.length > 2 ? ` (+${hardBlockers.length - 2} more)` : '';
       return `Hard gate override forces NO-GO despite a ${rounded}/100 weighted score. Blocked by ${top}${extra}.`;
     }
-    const weakest = [...breakdown]
-      .filter((c) => c.subScore !== null)
-      .sort((a, b) => (a.subScore ?? 0) - (b.subScore ?? 0))[0];
-    return `Weighted score (${rounded}/100) falls below the minimum release threshold. Primary drag: ${weakest?.label ?? 'overall metrics'}.`;
+    const drags = scoreFailures.map(({ breakdown }) => {
+      const weakest = [...breakdown]
+        .filter((c) => c.subScore !== null)
+        .sort((a, b) => (a.subScore ?? 0) - (b.subScore ?? 0))[0];
+      return weakest?.label ?? 'overall metrics';
+    });
+    return `${describeScoreFailures(scoreFailures, minScore)}. Primary drag: ${[...new Set(drags)].join(' and ')}.`;
   }
 
   if (verdict === 'HOLD') {

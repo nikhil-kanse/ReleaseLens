@@ -1,5 +1,7 @@
 # Phase 2 Verification & Hardening Report
 
+> Historical record. Test counts and some rules have changed since; see [`PHASE2_MUST_FIX.md`](./PHASE2_MUST_FIX.md) and [`BLUEPRINT.md`](./BLUEPRINT.md) for the current state.
+
 | | |
 | :--- | :--- |
 | **Branch** | `fix/phase-2-evidence-integrity` |

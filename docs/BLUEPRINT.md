@@ -47,7 +47,7 @@ ReleaseLens/
 │   ├── hooks/
 │   ├── utils/
 │   ├── components/
-│   └── __tests__/scoring/
+│   └── __tests__/{app,scoring}/
 ```
 
 ---
@@ -55,22 +55,25 @@ ReleaseLens/
 ## 3. Release Scoring Rules & Hard Blockers
 
 ### Stage 1 — Hard Blockers (`NO-GO` Override)
-- **HB-1:** Unresolved P0 defect (including deferred; v1 has no waivers), or any unresolved defect flagged as a release blocker.
+- **HB-1:** Unresolved P0 defect (including deferred; v1 has no waivers), or any unresolved defect flagged as a release blocker (also when deferred). Applies on an unknown platform too. A defect with no platform listed applies to both.
 - **HB-2:** Crash-free sessions `< 99.00%`.
-- **HB-3:** Smoke or Critical Flows QA suite pass rate `< 100%`, or a blocker-tagged failure in any suite.
+- **HB-3:** Smoke or Critical Flows QA suite pass rate `< 100%` (blocked tests lower the pass rate), or a blocker-tagged failure in any suite.
 - **HB-4:** Regression suite execution coverage `< 95%` (when `>= 80%`). Blocked tests do not count as executed.
 - **HB-5:** Cold Start p95 `> 3,000 ms` or `> +25%` regression vs baseline, or binary size growth `> +15%`.
-- **HB-6:** Required compliance/security check failed.
+- **HB-6:** Required compliance/security check failed. A check is optional only if it is marked `required: false`.
 
 ### Stage 2 — Missing / Insufficient Evidence (`HOLD`)
-Malformed telemetry (non-numeric, non-finite or impossible values) is treated as missing.
+Malformed telemetry (non-numeric, non-finite or impossible values) is treated as missing. Entries that cannot be read are reported, never silently dropped. Hard blockers still take precedence.
 
 - **EV-1 / EV-2:** Missing crash-free telemetry or `< 10,000` beta sessions.
-- **EV-3:** Required QA suite (Smoke, Critical Flows, Regression, Upgrade/Migration) not reported, or malformed suite counts.
+- **EV-3:** Required QA suite (Smoke, Critical Flows, Regression, Upgrade/Migration) not reported, or any suite is unreadable or has malformed counts.
 - **EV-4 / EV-5:** Required suite unexecuted, gate suite coverage `< 100%`, or other required suite coverage `< 80%`.
-- **EV-6:** Missing performance telemetry.
-- **EV-7:** Required compliance check missing, pending or invalid.
-- **EV-8:** Candidate has no baseline, is compared with itself, or its baseline lacks Cold Start p95 or Binary Size.
+- **EV-6:** Missing performance telemetry, or unreadable trend history.
+- **EV-7:** Required compliance check missing, pending or invalid, or a compliance record is unreadable or lists an unknown platform.
+- **EV-8:** Candidate has no eligible baseline, its baseline lacks Cold Start p95 or Binary Size, or the release's own date is invalid.
+- **EV-9:** Bug list missing, a bug entry unreadable, or a bug with an unrecognized severity, status, platform or release-blocker flag.
+
+**Eligible baseline:** a different, already released version with a valid `YYYY-MM-DD` calendar date that is not newer than the release. The scoring engine, the baseline selector and the comparison views share this rule (`src/domain/scoring/baseline.ts`). An already released version may be viewed without a baseline.
 
 ### Stage 3 — Weighted Composite Score (Demo Defaults: 100%)
 - Stability (Crash-Free Sessions): **30%**
@@ -78,3 +81,8 @@ Malformed telemetry (non-numeric, non-finite or impossible values) is treated as
 - Defect Posture: **20%**
 - Performance Health: **15%**
 - Baseline Delta: **10%**
+
+A platform scoring below `70` is `NO-GO`; the explanation names the platform, its score and the minimum. `GO` needs `85` or more and no open P1. The `All` view takes the strictest platform verdict.
+
+### Test Coverage
+`npm run test` runs 232 tests in 4 files (2026-12-23): `releaseGates` 81, `phase2EvidenceIntegrity` 98, `scoringEngine` 20 and `releaseSelection` 33.

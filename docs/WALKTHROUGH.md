@@ -16,7 +16,7 @@
 3. **Configurable Demo Default Policy:** Weights (`30/25/20/15/10`) and thresholds live in `src/domain/scoring/policy.ts`, explicitly tagged **Demo Defaults**, and are editable live in-memory under the **Scoring Rules** tab with one-click reset.
 4. **Hard Gate Override & HOLD Evidence Logic:**
    - Unresolved critical defects and failed hard gates (`HB-1..6`) override the weighted score (`NO-GO`).
-   - Missing or insufficient evidence (`EV-1..7`) results in `HOLD`.
+   - Missing or insufficient evidence (`EV-1..9`) results in `HOLD`.
    - `All` view uses strictest platform verdict so a healthy platform cannot mask a failing or unverified platform.
 5. **Immutable What-If Simulation:** Bug status overrides in the Bug Detail Drawer and compliance toggles in the Comparison tab apply via `applySimulation(release, sim)` without mutating base fixtures.
 6. **Markdown & JSON Exports:** **Export Brief** menu supports Copy Markdown Brief, Download `.md`, and Download `.json`.
@@ -37,12 +37,14 @@
 
 ## 3. Automated Test & Build Results
 
-- **Unit Tests (`npm run test` / `vitest run`):** `1 passed (1)` test file · **`19 passed (19)`** tests (`src/__tests__/scoring/scoringEngine.test.ts`).
-- **Production Build (`npm run build` / `tsc --noEmit && vite build`):** Passed with **0 TypeScript errors** (`dist/index.html` `0.42 kB` gzip, `dist/assets/index-*.css` `6.34 kB` gzip, `dist/assets/index-*.js` `219.12 kB` gzip).
+- **Tests (`npm run test` / `vitest run`), 2026-12-23:** `4 passed (4)` test files · **`232 passed (232)`** tests. The original build had 19.
+- **Production Build (`npm run build` / `tsc --noEmit && vite build`):** Passed with **0 TypeScript errors** (`dist/index.html` `0.42 kB` gzip, `dist/assets/index-*.css` `6.35 kB` gzip, `dist/assets/index-*.js` `222.24 kB` gzip).
 
 ---
 
 ## 4. Browser Verification Summary (`http://localhost:5173/`)
+
+> Recorded on the original build. Later scoring fixes changed some values, for example `v4.12.0-rc.3` now scores 84. See [`PHASE2_MUST_FIX.md`](./PHASE2_MUST_FIX.md) for current results.
 
 | Check | Observed Result | Status |
 | :--- | :--- | :---: |

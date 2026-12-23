@@ -80,6 +80,14 @@ export interface BugItem {
   workaroundNote?: string;
 }
 
+/** Unreadable input found during normalization. Reported as an evidence gap under `ruleId`. */
+export interface DataIssue {
+  ruleId: 'EV-3' | 'EV-6' | 'EV-7' | 'EV-8' | 'EV-9';
+  platform: PlatformScope;
+  title: string;
+  observed: string;
+}
+
 export interface ReleaseSnapshot {
   id: string;
   version: string;
@@ -93,6 +101,8 @@ export interface ReleaseSnapshot {
   bugs: BugItem[];
   complianceChecks: ComplianceCheck[];
   resolvedBugIdsSincePrior?: string[];
+  /** Set by normalizeRelease, never by a data provider. */
+  dataIssues?: DataIssue[];
 }
 
 /**

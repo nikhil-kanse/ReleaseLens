@@ -12,6 +12,11 @@ function makeHealthyRelease(): ReleaseSnapshot {
   return structuredClone(base);
 }
 
+/** Same data under its own ID: a release is never compared with itself. */
+function makeBaseline(): ReturnType<typeof makeHealthyRelease> {
+  return { ...makeHealthyRelease(), id: 'healthy-baseline' };
+}
+
 describe('curves helpers', () => {
   it('clamps values cleanly and avoids NaN', () => {
     expect(clamp(120, 0, 100)).toBe(100);
@@ -97,7 +102,7 @@ describe('synthetic demo releases verdict mapping', () => {
 describe('hard blockers override score & HOLD evidence rules', () => {
   it('forces NO_GO when an unresolved P0 bug exists even if all metrics are perfect', () => {
     const release = makeHealthyRelease();
-    const baseline = makeHealthyRelease();
+    const baseline = makeBaseline();
     release.bugs.push({
       id: 'RL-999',
       title: 'Critical payment crash',
@@ -122,7 +127,7 @@ describe('hard blockers override score & HOLD evidence rules', () => {
   });
 
   it('triggers NO_GO on crash-free below 99.0% boundary and avoids blocking at exact 99.0%', () => {
-    const baseline = makeHealthyRelease();
+    const baseline = makeBaseline();
     const below = makeHealthyRelease();
     below.platforms.android.crashFreeSessionsPct = 98.99;
     expect(evaluateRelease(below, baseline, 'android', DEMO_DEFAULT_POLICY).verdict).toBe('NO_GO');
@@ -134,7 +139,7 @@ describe('hard blockers override score & HOLD evidence rules', () => {
   });
 
   it('triggers NO_GO when Smoke QA gate has a single failure', () => {
-    const baseline = makeHealthyRelease();
+    const baseline = makeBaseline();
     const release = makeHealthyRelease();
     const smoke = release.platforms.android.qaSuites.find((s) => s.key === 'smoke')!;
     smoke.passed -= 1;
@@ -146,7 +151,7 @@ describe('hard blockers override score & HOLD evidence rules', () => {
   });
 
   it('triggers NO_GO when cold start exceeds absolute ceiling or >25% regression', () => {
-    const baseline = makeHealthyRelease();
+    const baseline = makeBaseline();
     const release = makeHealthyRelease();
     release.platforms.android.perf.coldStartP95Ms = 3_050;
     const r1 = evaluateRelease(release, baseline, 'android', DEMO_DEFAULT_POLICY);
@@ -162,7 +167,7 @@ describe('hard blockers override score & HOLD evidence rules', () => {
   });
 
   it('results in HOLD when crash-free telemetry is null or session sample is insufficient', () => {
-    const baseline = makeHealthyRelease();
+    const baseline = makeBaseline();
     const rNull = makeHealthyRelease();
     rNull.platforms.ios.crashFreeSessionsPct = null;
     const evalNull = evaluateRelease(rNull, baseline, 'ios', DEMO_DEFAULT_POLICY);
@@ -178,7 +183,7 @@ describe('hard blockers override score & HOLD evidence rules', () => {
   });
 
   it('results in HOLD when mandatory QA suite has 0 executed tests (no NaN)', () => {
-    const baseline = makeHealthyRelease();
+    const baseline = makeBaseline();
     const release = makeHealthyRelease();
     const upgrade = release.platforms.android.qaSuites.find((s) => s.key === 'upgradeMigration')!;
     upgrade.passed = 0;
@@ -193,7 +198,7 @@ describe('hard blockers override score & HOLD evidence rules', () => {
   });
 
   it('prioritizes NO_GO over HOLD when both hard blocker and evidence gap exist', () => {
-    const baseline = makeHealthyRelease();
+    const baseline = makeBaseline();
     const release = makeHealthyRelease();
     release.platforms.android.perf.coldStartP95Ms = null; // HOLD gap
     release.bugs.push({
@@ -227,7 +232,7 @@ describe('hard blockers override score & HOLD evidence rules', () => {
   });
 
   it('deduplicates shared bugs across Android and iOS in All view', () => {
-    const baseline = makeHealthyRelease();
+    const baseline = makeBaseline();
     const release = makeHealthyRelease();
     release.bugs.push({
       id: 'RL-SHARED',

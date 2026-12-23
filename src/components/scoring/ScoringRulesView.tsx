@@ -1,5 +1,6 @@
 import { OctagonX, PauseCircle, RotateCcw, Sliders } from 'lucide-react';
 import type { ScoringPolicy } from '../../types/scoring';
+import { SUITE_LABELS } from '../../domain/scoring/blockers';
 import { totalWeight } from '../../domain/scoring/policy';
 import { Card } from '../ui/primitives';
 
@@ -30,7 +31,7 @@ export function ScoringRulesView({
     {
       id: 'HB-1',
       title: 'Unresolved P0 or Release-Blocker Defect',
-      rule: 'Any unresolved P0 bug (including deferred) or any bug flagged isReleaseBlocker forces NO-GO regardless of weighted score.',
+      rule: 'Any unresolved P0 bug or bug flagged as a release blocker, including deferred ones and those on an unknown platform, forces NO-GO regardless of weighted score.',
     },
     {
       id: 'HB-2',
@@ -55,7 +56,7 @@ export function ScoringRulesView({
     {
       id: 'HB-6',
       title: 'Compliance / Security Gate',
-      rule: 'Any required Target SDK, Privacy Manifest, or Vulnerability Scan check marked Failed.',
+      rule: 'Any required check marked Failed, including Target SDK, Privacy Manifest, and Vulnerability Scan.',
     },
   ];
 
@@ -66,16 +67,21 @@ export function ScoringRulesView({
       title: 'Insufficient Session Sample',
       rule: `Fewer than ${policy.thresholds.minSessionSampleForEvidence.toLocaleString()} beta sessions collected.`,
     },
-    { id: 'EV-3/4', title: 'Unexecuted Mandatory QA Suite', rule: 'No QA suites reported, or 0 tests executed in a mandatory suite.' },
+    {
+      id: 'EV-3',
+      title: 'Missing or Malformed QA Suite',
+      rule: `A required suite (${policy.thresholds.requiredSuites.map((key) => SUITE_LABELS[key]).join(', ')}) is not reported, or any suite is unreadable or has malformed counts.`,
+    },
+    { id: 'EV-4', title: 'Unexecuted Required QA Suite', rule: '0 tests executed in a required suite. Blocked tests do not count as executed.' },
     {
       id: 'EV-5',
-      title: 'Incomplete Regression Evidence',
-      rule: `Regression suite coverage below ${policy.thresholds.minSuiteCoverageForEvidencePct}%.`,
+      title: 'Incomplete QA Coverage',
+      rule: `${policy.thresholds.gateSuites.map((key) => SUITE_LABELS[key]).join(' or ')} coverage below 100%, or any other required suite below ${policy.thresholds.minSuiteCoverageForEvidencePct}%.`,
     },
-    { id: 'EV-6', title: 'Incomplete Performance Metrics', rule: 'One or more of Cold Start, Jank, Memory, or Binary Size is missing.' },
-    { id: 'EV-7', title: 'Pending Compliance Check', rule: 'Required store or security check is still pending verification or missing.' },
-    { id: 'EV-8', title: 'Missing or Invalid Baseline', rule: 'Release candidate has no valid previously shipped baseline for regression comparison.' },
-    { id: 'EV-9', title: 'Malformed Defect Metadata', rule: 'Defect has an unrecognized severity or platform value.' },
+    { id: 'EV-6', title: 'Incomplete Performance Metrics', rule: 'One or more of Cold Start, Jank, Memory, or Binary Size is missing or malformed, or the trend history is unreadable.' },
+    { id: 'EV-7', title: 'Unverified Compliance Check', rule: 'A required store or security check is missing, pending or invalid, or a compliance record is unreadable or lists an unknown platform.' },
+    { id: 'EV-8', title: 'Missing or Invalid Baseline', rule: 'A candidate needs a baseline: a different, already released version with a valid date that is not newer than the candidate, including Cold Start p95 and Binary Size. A release whose own date is invalid is also held.' },
+    { id: 'EV-9', title: 'Malformed Defect Data', rule: 'The bug list is missing, a bug entry is unreadable, or a bug has an unrecognized severity, status, platform or release-blocker flag.' },
   ];
 
   return (

@@ -13,8 +13,9 @@ import type {
   Verdict,
   WarningFinding,
 } from '../../types/scoring';
+import { isEligibleBaseline } from './baseline';
 import { evaluatePlatformBlockersAndEvidence, isBugActive } from './blockers';
-import { buildNarrativeSummary, buildRecommendedRollout } from './narrative';
+import { buildNarrativeSummary, buildRecommendedRollout, describeScoreFailures } from './narrative';
 import { normalizeRelease } from './normalizeRelease';
 import { scoreCategories } from './scoreCategories';
 
@@ -206,6 +207,7 @@ function evaluateSinglePlatform(
   release: ReleaseSnapshot,
   baseline: ReleaseSnapshot | null,
   policy: ScoringPolicy,
+  baselineRequired: boolean,
 ): ReadinessEvaluation {
   const snapshot = release.platforms[platform];
   const baseSnapshot = baseline ? baseline.platforms[platform] : null;
@@ -218,7 +220,8 @@ function evaluateSinglePlatform(
     release.bugs,
     release.complianceChecks,
     policy,
-    release.status !== 'released',
+    baselineRequired,
+    release.dataIssues,
   );
 
   const { categories, compositeScore, availableWeightPct } = scoreCategories(
@@ -232,7 +235,7 @@ function evaluateSinglePlatform(
     (b) => b.severity === 'P1' && b.status === 'open',
   ).length;
 
-  const { verdict, reason } = decideVerdict({
+  const decision = decideVerdict({
     hardBlockers,
     evidenceGaps,
     warnings,
@@ -240,6 +243,14 @@ function evaluateSinglePlatform(
     unmitigatedP1Count,
     policy,
   });
+  const { verdict } = decision;
+  const scoreFailures =
+    verdict === 'NO_GO' && hardBlockers.length === 0
+      ? [{ platform, compositeScore, breakdown: categories }]
+      : [];
+  const minScore = policy.thresholds.conditionalMinScore;
+  const reason =
+    scoreFailures.length > 0 ? describeScoreFailures(scoreFailures, minScore) : decision.reason;
 
   return {
     releaseId: release.id,
@@ -260,7 +271,8 @@ function evaluateSinglePlatform(
       hardBlockers,
       evidenceGaps,
       warnings,
-      breakdown: categories,
+      scoreFailures,
+      minScore,
     }),
     recommendedRollout: buildRecommendedRollout(verdict),
     policyVersion: policy.version,
@@ -271,13 +283,8 @@ function evaluateSinglePlatform(
  * Pure release evaluation entry point.
  * Evaluates Android & iOS individually, then aggregates for 'all' using strictest-gate logic
  * so a healthy platform can never mask a failing or unverified platform.
- * A candidate needs a baseline other than itself; an already released version does not.
+ * A candidate needs an eligible baseline (see baseline.ts); an already released version does not.
  */
-function isValidDateString(d: string | undefined): boolean {
-  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
-  return !Number.isNaN(Date.parse(d));
-}
-
 export function evaluateRelease(
   rawRelease: ReleaseSnapshot,
   rawBaseline: ReleaseSnapshot | null | undefined,
@@ -285,23 +292,19 @@ export function evaluateRelease(
   policy: ScoringPolicy,
 ): ReadinessEvaluation {
   const release = normalizeRelease(rawRelease);
-  const isInvalidCandidateBaseline =
-    release.status !== 'released' &&
-    rawBaseline != null &&
-    (rawBaseline.id === release.id ||
-      rawBaseline.status !== 'released' ||
-      !isValidDateString(rawBaseline.releaseDate) ||
-      !isValidDateString(release.releaseDate) ||
-      rawBaseline.releaseDate > release.releaseDate);
   const baseline =
-    rawBaseline != null && !isInvalidCandidateBaseline ? normalizeRelease(rawBaseline) : null;
+    rawBaseline != null && isEligibleBaseline(release, rawBaseline)
+      ? normalizeRelease(rawBaseline)
+      : null;
+  // A released version may be viewed without a baseline, but not with one that was rejected.
+  const baselineRequired = release.status !== 'released' || (rawBaseline != null && !baseline);
 
   if (scope === 'android' || scope === 'ios') {
-    return evaluateSinglePlatform(scope, release, baseline, policy);
+    return evaluateSinglePlatform(scope, release, baseline, policy, baselineRequired);
   }
 
-  const androidEval = evaluateSinglePlatform('android', release, baseline, policy);
-  const iosEval = evaluateSinglePlatform('ios', release, baseline, policy);
+  const androidEval = evaluateSinglePlatform('android', release, baseline, policy, baselineRequired);
+  const iosEval = evaluateSinglePlatform('ios', release, baseline, policy, baselineRequired);
 
   const combinedSnapshot = combinePlatformSnapshots(
     release.platforms.android,
@@ -349,10 +352,24 @@ export function evaluateRelease(
   });
 
   const verdict = strictestVerdict(platformStrictVerdict, combinedDecision.verdict);
+  // Without hard blockers, NO-GO can only come from a platform whose own score is too low
+  const scoreFailures =
+    verdict === 'NO_GO' && hardBlockers.length === 0
+      ? [androidEval, iosEval]
+          .filter((e) => e.verdict === 'NO_GO')
+          .map((e) => ({
+            platform: e.scope,
+            compositeScore: e.compositeScore,
+            breakdown: e.breakdown,
+          }))
+      : [];
+  const minScore = policy.thresholds.conditionalMinScore;
   const reason =
-    verdict === combinedDecision.verdict
-      ? combinedDecision.reason
-      : `Driven by platform gate (Android: ${androidEval.verdict}, iOS: ${iosEval.verdict})`;
+    scoreFailures.length > 0
+      ? describeScoreFailures(scoreFailures, minScore)
+      : verdict === combinedDecision.verdict
+        ? combinedDecision.reason
+        : `Driven by platform gate (Android: ${androidEval.verdict}, iOS: ${iosEval.verdict})`;
 
   return {
     releaseId: release.id,
@@ -377,7 +394,8 @@ export function evaluateRelease(
       hardBlockers,
       evidenceGaps,
       warnings,
-      breakdown: categories,
+      scoreFailures,
+      minScore,
     }),
     recommendedRollout: buildRecommendedRollout(verdict),
     policyVersion: policy.version,
