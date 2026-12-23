@@ -1,24 +1,28 @@
 import type { BugItem, PlatformSnapshot, QaSuiteResult } from '../../types/release';
 import type { CategoryScore, ScoreStatus, ScoringPolicy } from '../../types/scoring';
-import { getExecutedCount, isBugActive } from './blockers';
+import { getAttemptedCount, getExecutedCount, isBugActive } from './blockers';
 import { clamp, interpolateCurve, safePctChange } from './curves';
+import { hasValidSuiteCounts } from './normalizeRelease';
 
-export function aggregateQaTotals(suites: QaSuiteResult[]): {
+export function aggregateQaTotals(allSuites: QaSuiteResult[]): {
   total: number;
   passed: number;
   failed: number;
   blocked: number;
   skipped: number;
   executed: number;
+  attempted: number;
   passRatePct: number | null;
   coveragePct: number | null;
 } {
+  const suites = allSuites.filter(hasValidSuiteCounts);
   const total = suites.reduce((sum, s) => sum + s.total, 0);
   const passed = suites.reduce((sum, s) => sum + s.passed, 0);
   const failed = suites.reduce((sum, s) => sum + s.failed, 0);
   const blocked = suites.reduce((sum, s) => sum + s.blocked, 0);
   const skipped = suites.reduce((sum, s) => sum + s.skipped, 0);
   const executed = suites.reduce((sum, s) => sum + getExecutedCount(s), 0);
+  const attempted = suites.reduce((sum, s) => sum + getAttemptedCount(s), 0);
 
   return {
     total,
@@ -27,7 +31,8 @@ export function aggregateQaTotals(suites: QaSuiteResult[]): {
     blocked,
     skipped,
     executed,
-    passRatePct: executed > 0 ? (passed / executed) * 100 : null,
+    attempted,
+    passRatePct: attempted > 0 ? (passed / attempted) * 100 : null,
     coveragePct: total > 0 ? (executed / total) * 100 : null,
   };
 }
@@ -90,7 +95,7 @@ export function scoreCategories(
       const diff = qaTotals.passRatePct - baseQaTotals.passRatePct;
       qaDelta = `${diff >= 0 ? '+' : ''}${diff.toFixed(1)} pts`;
     }
-    qaRationale = `${qaTotals.passed}/${qaTotals.executed} passed (${qaTotals.failed} failed, ${qaTotals.blocked} blocked).`;
+    qaRationale = `${qaTotals.passed}/${qaTotals.attempted} passed (${qaTotals.failed} failed, ${qaTotals.blocked} blocked).`;
   }
 
   // 3. Defect Posture (deduplicated bug list passed in)

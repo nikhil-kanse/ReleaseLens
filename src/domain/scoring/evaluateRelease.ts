@@ -15,6 +15,7 @@ import type {
 } from '../../types/scoring';
 import { evaluatePlatformBlockersAndEvidence, isBugActive } from './blockers';
 import { buildNarrativeSummary, buildRecommendedRollout } from './narrative';
+import { normalizeRelease } from './normalizeRelease';
 import { scoreCategories } from './scoreCategories';
 
 function dedupeByKey<T>(items: T[], keyFn: (item: T) => string): T[] {
@@ -217,6 +218,7 @@ function evaluateSinglePlatform(
     release.bugs,
     release.complianceChecks,
     policy,
+    release.status !== 'released',
   );
 
   const { categories, compositeScore, availableWeightPct } = scoreCategories(
@@ -269,13 +271,18 @@ function evaluateSinglePlatform(
  * Pure release evaluation entry point.
  * Evaluates Android & iOS individually, then aggregates for 'all' using strictest-gate logic
  * so a healthy platform can never mask a failing or unverified platform.
+ * A candidate needs a baseline other than itself; an already released version does not.
  */
 export function evaluateRelease(
-  release: ReleaseSnapshot,
-  baseline: ReleaseSnapshot | null,
+  rawRelease: ReleaseSnapshot,
+  rawBaseline: ReleaseSnapshot | null,
   scope: PlatformScope,
   policy: ScoringPolicy,
 ): ReadinessEvaluation {
+  const release = normalizeRelease(rawRelease);
+  const isSelfComparison = release.status !== 'released' && rawBaseline?.id === release.id;
+  const baseline = rawBaseline && !isSelfComparison ? normalizeRelease(rawBaseline) : null;
+
   if (scope === 'android' || scope === 'ios') {
     return evaluateSinglePlatform(scope, release, baseline, policy);
   }

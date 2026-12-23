@@ -50,7 +50,17 @@ describe('synthetic demo releases verdict mapping', () => {
     expect(evalAll.evidenceGaps).toHaveLength(0);
     expect(evalAll.compositeScore).toBeGreaterThanOrEqual(70);
     expect(Number.isNaN(evalAll.compositeScore)).toBe(false);
-    expect(evalAll.verdictReason).not.toContain('70–84');
+    expect(Math.round(evalAll.compositeScore)).toBe(84);
+    expect(evalAll.verdictReason).toContain('70–84');
+  });
+
+  it('does not cite the 70–84 band when a sub-85 score rounds up to 85', () => {
+    const rc3 = structuredClone(SYNTHETIC_RELEASES.find((r) => r.id === 'v4.12.0-rc.3')!);
+    rc3.platforms.android.crashFreeSessionsPct = 99.57;
+    const evalAll = evaluateRelease(rc3, baseline, 'all', DEMO_DEFAULT_POLICY);
+    expect(evalAll.compositeScore).toBeLessThan(85);
+    expect(Math.round(evalAll.compositeScore)).toBe(85);
+    expect(evalAll.verdictReason).toContain('just below 85');
   });
 
   it('evaluates v4.12.0-rc.2 as HOLD due to missing/insufficient evidence', () => {

@@ -27,6 +27,12 @@ export const DEMO_DEFAULT_POLICY: ScoringPolicy = {
     minRegressionCoveragePct: 95,
     minSuiteCoverageForEvidencePct: 80,
     gateSuites: ['smoke', 'criticalFlows'],
+    requiredSuites: ['smoke', 'criticalFlows', 'regression', 'upgradeMigration'],
+    requiredComplianceChecks: [
+      { id: 'CMP-1', label: 'Android Target SDK & Play Policy', platform: 'android' },
+      { id: 'CMP-2', label: 'iOS Privacy Manifest & Entitlements', platform: 'ios' },
+      { id: 'CMP-3', label: 'Dependency Vulnerability Scan', platform: 'all' },
+    ],
     coldStartTargetMs: 1_800,
     coldStartCeilingMs: 3_000,
     coldStartMaxRegressionPct: 25,
@@ -94,6 +100,8 @@ export function clonePolicy(policy: ScoringPolicy): ScoringPolicy {
     thresholds: {
       ...policy.thresholds,
       gateSuites: [...policy.thresholds.gateSuites],
+      requiredSuites: [...policy.thresholds.requiredSuites],
+      requiredComplianceChecks: policy.thresholds.requiredComplianceChecks.map((c) => ({ ...c })),
     },
     curves: {
       crashFree: policy.curves.crashFree.map((p) => ({ ...p })),

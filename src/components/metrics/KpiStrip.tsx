@@ -136,7 +136,7 @@ export function KpiStrip({ release, baseline, scope, policy }: KpiStripProps) {
       value: formatPct(qa.passRatePct, 1),
       sub:
         qa.total > 0
-          ? `${qa.passed}/${qa.executed} passed · ${qa.coveragePct?.toFixed(0) ?? 0}% executed`
+          ? `${qa.passed}/${qa.attempted} passed · ${qa.coveragePct?.toFixed(0) ?? 0}% executed`
           : 'No QA suites reported',
       target: `Gate: Smoke & Critical = 100%`,
       deltaLabel: qaDiff !== null ? `${formatSignedDelta(qaDiff, 1, ' pts')} vs base` : 'No baseline',

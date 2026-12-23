@@ -2,14 +2,31 @@ import type {
   BugItem,
   ComplianceCheck,
   Platform,
+  PlatformScope,
   PlatformSnapshot,
+  QaSuiteKey,
   QaSuiteResult,
 } from '../../types/release';
 import type { BlockerFinding, EvidenceGap, ScoringPolicy, WarningFinding } from '../../types/scoring';
 import { safePctChange } from './curves';
+import { hasValidSuiteCounts } from './normalizeRelease';
 
+const SUITE_LABELS: Record<QaSuiteKey, string> = {
+  smoke: 'Smoke',
+  criticalFlows: 'Critical Flows',
+  regression: 'Regression',
+  upgradeMigration: 'Upgrade / Migration',
+  accessibility: 'Accessibility',
+};
+
+/** Tests that produced a result. Blocked tests never ran, so they are not coverage. */
 export function getExecutedCount(suite: QaSuiteResult): number {
-  return suite.passed + suite.failed + suite.blocked;
+  return suite.passed + suite.failed;
+}
+
+/** Pass-rate denominator: blocked tests still count against the pass rate. */
+export function getAttemptedCount(suite: QaSuiteResult): number {
+  return getExecutedCount(suite) + suite.blocked;
 }
 
 export function getSuiteCoveragePct(suite: QaSuiteResult): number | null {
@@ -19,13 +36,15 @@ export function getSuiteCoveragePct(suite: QaSuiteResult): number | null {
 }
 
 export function getSuitePassRatePct(suite: QaSuiteResult): number | null {
-  const executed = getExecutedCount(suite);
-  if (executed <= 0) return null;
-  return (suite.passed / executed) * 100;
+  const attempted = getAttemptedCount(suite);
+  if (!(attempted > 0) || !Number.isFinite(suite.passed)) return null;
+  return (suite.passed / attempted) * 100;
 }
 
+/** Deferring removes a bug from the active set, except for a P0: v1 has no waivers. */
 export function isBugActive(bug: BugItem): boolean {
-  return bug.status === 'open' || bug.status === 'workaround';
+  if (bug.status === 'resolved') return false;
+  return bug.status !== 'deferred' || bug.severity === 'P0';
 }
 
 export function evaluatePlatformBlockersAndEvidence(
@@ -35,6 +54,7 @@ export function evaluatePlatformBlockersAndEvidence(
   bugs: BugItem[],
   complianceChecks: ComplianceCheck[],
   policy: ScoringPolicy,
+  baselineRequired: boolean,
 ): {
   hardBlockers: BlockerFinding[];
   evidenceGaps: EvidenceGap[];
@@ -55,10 +75,26 @@ export function evaluatePlatformBlockersAndEvidence(
       ruleId: 'HB-1',
       title: `Unresolved P0 defect${unresolvedP0s.length > 1 ? 's' : ''}`,
       platform,
-      observed: `${unresolvedP0s.length} open P0 (${unresolvedP0s.map((b) => b.id).join(', ')})`,
+      observed: `${unresolvedP0s.length} unresolved P0 (${unresolvedP0s.map((b) => b.id).join(', ')})`,
       threshold: '0 unresolved P0 bugs',
       linkedEntityIds: unresolvedP0s.map((b) => b.id),
-      remediationHint: 'Verify fix on a new RC build or formally isolate before shipping.',
+      remediationHint: 'Verify the fix on a new RC build. Deferring a P0 does not clear this gate.',
+    });
+  }
+
+  // HB-1: Any other unresolved defect explicitly flagged as a release blocker
+  const flaggedBlockers = platformBugs.filter(
+    (b) => b.isReleaseBlocker && b.severity !== 'P0' && b.status !== 'resolved',
+  );
+  if (flaggedBlockers.length > 0) {
+    hardBlockers.push({
+      ruleId: 'HB-1',
+      title: `Unresolved release-blocker defect${flaggedBlockers.length > 1 ? 's' : ''}`,
+      platform,
+      observed: flaggedBlockers.map((b) => `${b.id} (${b.severity}, ${b.status})`).join(', '),
+      threshold: '0 unresolved bugs flagged as release blockers',
+      linkedEntityIds: flaggedBlockers.map((b) => b.id),
+      remediationHint: 'Verify fix on a new RC build, or remove the flag if it was set in error.',
     });
   }
 
@@ -132,69 +168,86 @@ export function evaluatePlatformBlockersAndEvidence(
     });
   }
 
-  // HB-3 & HB-4 & EV-3: QA suites
-  if (snapshot.qaSuites.length === 0) {
+  // EV-3: Required QA suites that were never reported
+  const missingSuites = thresholds.requiredSuites.filter(
+    (key) => !snapshot.qaSuites.some((s) => s.key === key),
+  );
+  if (missingSuites.length > 0) {
     evidenceGaps.push({
       ruleId: 'EV-3',
-      title: 'No QA suite results reported',
+      title: 'Required QA suite results missing',
       platform,
-      observed: '0 suites',
-      required: 'Smoke, Critical Flows, and Regression results',
+      observed: `Missing: ${missingSuites.map((key) => SUITE_LABELS[key]).join(', ')}`,
+      required: `Results for ${thresholds.requiredSuites.map((key) => SUITE_LABELS[key]).join(', ')}`,
       remediationHint: 'Attach QA test execution report before sign-off.',
     });
-  } else {
-    for (const suite of snapshot.qaSuites) {
-      const executed = getExecutedCount(suite);
+  }
+
+  // HB-3, HB-4, EV-3, EV-4 & EV-5: Reported QA suites
+  for (const suite of snapshot.qaSuites) {
+    const isGate = thresholds.gateSuites.includes(suite.key) || suite.isGateSuite;
+    const isRequired = isGate || suite.mandatory || thresholds.requiredSuites.includes(suite.key);
+
+    if (suite.blockerFailures > 0 || (isGate && (suite.failed > 0 || suite.blocked > 0))) {
       const passRate = getSuitePassRatePct(suite);
-      const coverage = getSuiteCoveragePct(suite);
-      const isGate = thresholds.gateSuites.includes(suite.key) || suite.isGateSuite;
+      hardBlockers.push({
+        ruleId: 'HB-3',
+        title: `${isGate ? 'Gate QA suite failed' : 'Blocker-tagged QA failure'}: ${suite.label}`,
+        platform,
+        observed: `${passRate !== null ? `${passRate.toFixed(1)}% pass` : 'Pass rate unknown'} (${suite.failed} failed, ${suite.blockerFailures} blocker)`,
+        threshold: isGate ? '100% pass, 0 blocker failures' : '0 blocker failures',
+        linkedEntityIds: [suite.key],
+        remediationHint: `Triage failing ${suite.label} cases and rerun after fix.`,
+      });
+    }
 
-      if (suite.mandatory && (suite.total === 0 || executed === 0)) {
-        evidenceGaps.push({
-          ruleId: 'EV-4',
-          title: `Mandatory QA suite unexecuted: ${suite.label}`,
-          platform,
-          observed: '0 tests executed',
-          required: isGate ? '100% pass & executed' : `>= ${thresholds.minRegressionCoveragePct}% executed`,
-          remediationHint: `Execute ${suite.label} suite and re-evaluate release readiness.`,
-        });
-        continue;
-      }
+    if (!hasValidSuiteCounts(suite)) {
+      evidenceGaps.push({
+        ruleId: 'EV-3',
+        title: `Malformed QA suite results: ${suite.label}`,
+        platform,
+        observed: 'Test counts are missing, invalid or inconsistent',
+        required: 'Whole, non-negative counts that do not exceed the suite total',
+        remediationHint: `Re-export the ${suite.label} execution report.`,
+      });
+      continue;
+    }
+    if (!isRequired) continue;
 
-      if (isGate && (passRate === null || passRate < 100 || suite.blockerFailures > 0)) {
-        hardBlockers.push({
-          ruleId: 'HB-3',
-          title: `Gate QA suite failed: ${suite.label}`,
-          platform,
-          observed: `${passRate !== null ? passRate.toFixed(1) : '0.0'}% pass (${suite.failed} failed, ${suite.blockerFailures} blocker)`,
-          threshold: '100% pass, 0 blocker failures',
-          linkedEntityIds: [suite.key],
-          remediationHint: `Triage failing ${suite.label} cases and rerun after fix.`,
-        });
-      }
+    const executed = getExecutedCount(suite);
+    const coverage = getSuiteCoveragePct(suite);
+    const requiredCoverage = isGate
+      ? '100% pass & executed'
+      : `>= ${suite.key === 'regression' ? thresholds.minRegressionCoveragePct : thresholds.minSuiteCoverageForEvidencePct}% executed`;
 
-      if (suite.key === 'regression' && coverage !== null) {
-        if (coverage < thresholds.minSuiteCoverageForEvidencePct) {
-          evidenceGaps.push({
-            ruleId: 'EV-5',
-            title: 'Insufficient Regression QA coverage',
-            platform,
-            observed: `${coverage.toFixed(1)}% executed (${executed}/${suite.total})`,
-            required: `>= ${thresholds.minRegressionCoveragePct}% executed`,
-            remediationHint: 'Complete remaining regression test cases.',
-          });
-        } else if (coverage < thresholds.minRegressionCoveragePct) {
-          hardBlockers.push({
-            ruleId: 'HB-4',
-            title: 'Regression coverage below release gate',
-            platform,
-            observed: `${coverage.toFixed(1)}% executed (${executed}/${suite.total})`,
-            threshold: `>= ${thresholds.minRegressionCoveragePct}% executed`,
-            linkedEntityIds: [suite.key],
-            remediationHint: 'Finish pending regression suite tests or document approved waiver.',
-          });
-        }
-      }
+    if (coverage === null || executed === 0) {
+      evidenceGaps.push({
+        ruleId: 'EV-4',
+        title: `Mandatory QA suite unexecuted: ${suite.label}`,
+        platform,
+        observed: '0 tests executed',
+        required: requiredCoverage,
+        remediationHint: `Execute ${suite.label} suite and re-evaluate release readiness.`,
+      });
+    } else if (coverage < (isGate ? 100 : thresholds.minSuiteCoverageForEvidencePct)) {
+      evidenceGaps.push({
+        ruleId: 'EV-5',
+        title: `Insufficient ${suite.label} QA coverage`,
+        platform,
+        observed: `${coverage.toFixed(1)}% executed (${executed}/${suite.total})`,
+        required: requiredCoverage,
+        remediationHint: `Complete remaining ${suite.label} test cases.`,
+      });
+    } else if (suite.key === 'regression' && coverage < thresholds.minRegressionCoveragePct) {
+      hardBlockers.push({
+        ruleId: 'HB-4',
+        title: 'Regression coverage below release gate',
+        platform,
+        observed: `${coverage.toFixed(1)}% executed (${executed}/${suite.total})`,
+        threshold: `>= ${thresholds.minRegressionCoveragePct}% executed`,
+        linkedEntityIds: [suite.key],
+        remediationHint: 'Finish the pending and blocked regression tests.',
+      });
     }
   }
 
@@ -277,9 +330,43 @@ export function evaluatePlatformBlockersAndEvidence(
     });
   }
 
+  // EV-8: The HB-5 regression gates need a baseline that carries both gated metrics
+  if (baselineRequired) {
+    const missingBaselineFields: string[] = [];
+    if (baseline && baseline.perf.coldStartP95Ms === null) missingBaselineFields.push('Cold Start p95');
+    if (baseline && baseline.perf.binarySizeMb === null) missingBaselineFields.push('Binary Size');
+    if (!baseline || missingBaselineFields.length > 0) {
+      evidenceGaps.push({
+        ruleId: 'EV-8',
+        title: baseline ? 'Incomplete baseline telemetry' : 'No baseline release to compare against',
+        platform,
+        observed: baseline ? `Missing: ${missingBaselineFields.join(', ')}` : 'No usable baseline',
+        required: 'A different release with Cold Start p95 and Binary Size metrics',
+        remediationHint: 'Select a baseline release with complete performance telemetry.',
+      });
+    }
+  }
+
   // HB-6 & EV-7: Required compliance checks
-  const relevantChecks = complianceChecks.filter(
-    (c) => c.required && (c.platform === 'all' || c.platform === platform),
+  const appliesHere = (c: { platform: PlatformScope }) =>
+    c.platform === 'all' || c.platform === platform;
+  const requiredChecks = thresholds.requiredComplianceChecks.filter(appliesHere);
+  const platformChecks = complianceChecks.filter(appliesHere);
+
+  for (const required of requiredChecks) {
+    if (platformChecks.some((c) => c.id === required.id)) continue;
+    evidenceGaps.push({
+      ruleId: 'EV-7',
+      title: `Compliance record missing: ${required.label}`,
+      platform,
+      observed: 'No record reported',
+      required: 'Required check must be verified',
+      remediationHint: `Run ${required.label} and attach the result.`,
+    });
+  }
+
+  const relevantChecks = platformChecks.filter(
+    (c) => c.required || requiredChecks.some((r) => r.id === c.id),
   );
   for (const check of relevantChecks) {
     if (check.status === 'fail') {
@@ -292,10 +379,10 @@ export function evaluatePlatformBlockersAndEvidence(
         linkedEntityIds: [check.id],
         remediationHint: check.details,
       });
-    } else if (check.status === 'pending') {
+    } else if (check.status !== 'pass') {
       evidenceGaps.push({
         ruleId: 'EV-7',
-        title: `Compliance check pending: ${check.label}`,
+        title: `Compliance check ${check.status === 'pending' ? 'pending' : 'status invalid'}: ${check.label}`,
         platform,
         observed: 'Pending verification',
         required: 'Required check must be verified',

@@ -24,6 +24,12 @@ export interface ScoringWeights {
   baselineDelta: number;
 }
 
+export interface RequiredComplianceCheck {
+  id: string;
+  label: string;
+  platform: PlatformScope;
+}
+
 export interface ScoringThresholds {
   minSessionSampleForEvidence: number;
   crashFreeFloorPct: number;
@@ -32,6 +38,8 @@ export interface ScoringThresholds {
   minRegressionCoveragePct: number;
   minSuiteCoverageForEvidencePct: number;
   gateSuites: QaSuiteKey[];
+  requiredSuites: QaSuiteKey[];
+  requiredComplianceChecks: RequiredComplianceCheck[];
   coldStartTargetMs: number;
   coldStartCeilingMs: number;
   coldStartMaxRegressionPct: number;
