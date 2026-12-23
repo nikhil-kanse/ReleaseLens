@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { syntheticReleaseProvider } from './data/syntheticReleases';
 import { DEMO_DEFAULT_POLICY, clonePolicy } from './domain/scoring/policy';
 import { evaluateRelease } from './domain/scoring/evaluateRelease';
+import { normalizeRelease } from './domain/scoring/normalizeRelease';
 import {
   EMPTY_SIMULATION,
   applySimulation,
@@ -30,6 +31,16 @@ import { BugDetailDrawer } from './components/bugs/BugDetailDrawer';
 import { ComparisonView } from './components/quality/ComparisonView';
 import { ScoringRulesView } from './components/scoring/ScoringRulesView';
 
+/** Keeps a valid requested baseline, else the default; '' only when neither can be compared. */
+function resolveBaselineId(releaseId: string, requestedId: string | null): string {
+  const candidates = [requestedId, syntheticReleaseProvider.getDefaultBaselineId()];
+  return (
+    candidates.find(
+      (id) => id && id !== releaseId && syntheticReleaseProvider.getReleaseById(id),
+    ) ?? ''
+  );
+}
+
 export function App() {
   const releases = useMemo(() => syntheticReleaseProvider.listReleases(), []);
   const { theme, toggleTheme } = useTheme();
@@ -44,8 +55,7 @@ export function App() {
   const [selectedBaselineId, setSelectedBaselineId] = useState<string>(() => {
     const fromUrl = readQueryParam('baseline');
     if (fromUrl === 'none') return '';
-    if (fromUrl && syntheticReleaseProvider.getReleaseById(fromUrl)) return fromUrl;
-    return syntheticReleaseProvider.getDefaultBaselineId();
+    return resolveBaselineId(selectedReleaseId, fromUrl);
   });
 
   const [platformScope, setPlatformScope] = useState<PlatformScope>(() => {
@@ -80,24 +90,23 @@ export function App() {
     setSelectedReleaseId(id);
     setSimulation(EMPTY_SIMULATION);
     setSelectedBugId(null);
-    if (selectedBaselineId === id) {
-      setSelectedBaselineId('');
-    }
+    setSelectedBaselineId(resolveBaselineId(id, selectedBaselineId));
   };
 
   const originalRelease = useMemo(
     () =>
-      syntheticReleaseProvider.getReleaseById(selectedReleaseId) ?? releases[0]!,
+      normalizeRelease(
+        syntheticReleaseProvider.getReleaseById(selectedReleaseId) ?? releases[0]!,
+      ),
     [selectedReleaseId, releases],
   );
 
-  const baselineRelease = useMemo(
-    () =>
-      selectedBaselineId
-        ? syntheticReleaseProvider.getReleaseById(selectedBaselineId) ?? null
-        : null,
-    [selectedBaselineId],
-  );
+  const baselineRelease = useMemo(() => {
+    const found = selectedBaselineId
+      ? syntheticReleaseProvider.getReleaseById(selectedBaselineId)
+      : undefined;
+    return found ? normalizeRelease(found) : null;
+  }, [selectedBaselineId]);
 
   const effectiveRelease = useMemo(
     () => applySimulation(originalRelease, simulation),

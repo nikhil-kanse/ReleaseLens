@@ -55,18 +55,22 @@ ReleaseLens/
 ## 3. Release Scoring Rules & Hard Blockers
 
 ### Stage 1 — Hard Blockers (`NO-GO` Override)
-- **HB-1:** Unresolved P0 defect.
+- **HB-1:** Unresolved P0 defect (including deferred; v1 has no waivers), or any unresolved defect flagged as a release blocker.
 - **HB-2:** Crash-free sessions `< 99.00%`.
-- **HB-3:** Smoke or Critical Flows QA suite pass rate `< 100%` or blocker failure.
-- **HB-4:** Regression suite execution coverage `< 95%` (when `>= 80%`).
+- **HB-3:** Smoke or Critical Flows QA suite pass rate `< 100%`, or a blocker-tagged failure in any suite.
+- **HB-4:** Regression suite execution coverage `< 95%` (when `>= 80%`). Blocked tests do not count as executed.
 - **HB-5:** Cold Start p95 `> 3,000 ms` or `> +25%` regression vs baseline, or binary size growth `> +15%`.
 - **HB-6:** Required compliance/security check failed.
 
 ### Stage 2 — Missing / Insufficient Evidence (`HOLD`)
+Malformed telemetry (non-numeric, non-finite or impossible values) is treated as missing.
+
 - **EV-1 / EV-2:** Missing crash-free telemetry or `< 10,000` beta sessions.
-- **EV-3 / EV-4 / EV-5:** Missing QA suites, unexecuted mandatory suite, or Regression coverage `< 80%`.
+- **EV-3:** Required QA suite (Smoke, Critical Flows, Regression, Upgrade/Migration) not reported, or malformed suite counts.
+- **EV-4 / EV-5:** Required suite unexecuted, gate suite coverage `< 100%`, or other required suite coverage `< 80%`.
 - **EV-6:** Missing performance telemetry.
-- **EV-7:** Pending required compliance check.
+- **EV-7:** Required compliance check missing, pending or invalid.
+- **EV-8:** Candidate has no baseline, is compared with itself, or its baseline lacks Cold Start p95 or Binary Size.
 
 ### Stage 3 — Weighted Composite Score (Demo Defaults: 100%)
 - Stability (Crash-Free Sessions): **30%**
