@@ -31,7 +31,7 @@ export function ScoreBreakdownCard({ evaluation }: ScoreBreakdownCardProps) {
           : `${evaluation.hardBlockers.length} failed (NO-GO)`,
     },
     {
-      label: 'Evidence Completeness (EV-1..7)',
+      label: 'Evidence Completeness (EV-1..9)',
       passed: evaluation.evidenceGaps.length === 0,
       status: evaluation.evidenceGaps.length === 0 ? 'pass' : 'missing',
       detail:

@@ -65,6 +65,24 @@ export function evaluatePlatformBlockersAndEvidence(
   const evidenceGaps: EvidenceGap[] = [];
   const warnings: WarningFinding[] = [];
 
+  // EV-9: Malformed defect metadata (unknown severity or platform) must never silently pass
+  const validSeverities = new Set(['P0', 'P1', 'P2']);
+  const validPlatforms = new Set(['android', 'ios']);
+  for (const bug of bugs) {
+    const hasBadSeverity = !validSeverities.has(bug.severity);
+    const hasBadPlatform = bug.platforms.some((p) => !validPlatforms.has(p));
+    if (hasBadSeverity || hasBadPlatform) {
+      evidenceGaps.push({
+        ruleId: 'EV-9',
+        title: `Malformed defect metadata (${bug.id})`,
+        platform,
+        observed: `${hasBadSeverity ? `severity=${String(bug.severity)}` : ''}${hasBadSeverity && hasBadPlatform ? ', ' : ''}${hasBadPlatform ? `platforms=${bug.platforms.join(',')}` : ''}`,
+        required: 'Valid severity (P0/P1/P2) and platform (android/ios)',
+        remediationHint: 'Fix malformed defect fields before authorizing release.',
+      });
+    }
+  }
+
   // HB-1: Unresolved P0 defects (always overrides score)
   const platformBugs = bugs.filter((b) => b.platforms.includes(platform));
   const unresolvedP0s = platformBugs.filter(

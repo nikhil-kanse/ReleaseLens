@@ -1,4 +1,11 @@
-import type { PlatformSnapshot, QaSuiteResult, ReleaseSnapshot } from '../../types/release';
+import type {
+  BugItem,
+  Platform,
+  PlatformSnapshot,
+  QaSuiteResult,
+  ReleaseSnapshot,
+  Severity,
+} from '../../types/release';
 
 /** Returns null (missing evidence) unless value is a finite number within [min, max]. */
 function metric(value: unknown, min = 0, max = Infinity): number | null {
@@ -22,13 +29,39 @@ export function hasValidSuiteCounts(suite: QaSuiteResult): boolean {
   );
 }
 
-function normalizeSnapshot(snapshot: PlatformSnapshot): PlatformSnapshot {
+function emptyPlatformSnapshot(platform: Platform): PlatformSnapshot {
+  return {
+    platform,
+    buildNumber: 'missing',
+    sessions: null,
+    crashFreeSessionsPct: null,
+    crashFreeUsersPct: null,
+    qaSuites: [],
+    perf: {
+      coldStartP95Ms: null,
+      coldStartP50Ms: null,
+      jankRatePct: null,
+      peakMemoryMb: null,
+      binarySizeMb: null,
+    },
+    trendHistory: [],
+  };
+}
+
+function normalizeSnapshot(
+  snapshot: PlatformSnapshot | undefined | null,
+  platform: Platform,
+): PlatformSnapshot {
+  if (!snapshot || typeof snapshot !== 'object') {
+    return emptyPlatformSnapshot(platform);
+  }
   return {
     ...snapshot,
+    platform,
     sessions: metric(snapshot.sessions),
     crashFreeSessionsPct: metric(snapshot.crashFreeSessionsPct, 0, 100),
     crashFreeUsersPct: metric(snapshot.crashFreeUsersPct, 0, 100),
-    qaSuites: snapshot.qaSuites ?? [],
+    qaSuites: Array.isArray(snapshot.qaSuites) ? snapshot.qaSuites : [],
     perf: {
       coldStartP95Ms: positiveMetric(snapshot.perf?.coldStartP95Ms),
       coldStartP50Ms: positiveMetric(snapshot.perf?.coldStartP50Ms),
@@ -36,31 +69,59 @@ function normalizeSnapshot(snapshot: PlatformSnapshot): PlatformSnapshot {
       peakMemoryMb: positiveMetric(snapshot.perf?.peakMemoryMb),
       binarySizeMb: positiveMetric(snapshot.perf?.binarySizeMb),
     },
-    trendHistory: (snapshot.trendHistory ?? []).map((point) => ({
-      ...point,
-      crashFreeSessionsPct: metric(point.crashFreeSessionsPct, 0, 100),
-      coldStartP95Ms: positiveMetric(point.coldStartP95Ms),
-      jankRatePct: metric(point.jankRatePct, 0, 100),
-      peakMemoryMb: positiveMetric(point.peakMemoryMb),
-    })),
+    trendHistory: (Array.isArray(snapshot.trendHistory) ? snapshot.trendHistory : []).map(
+      (point) => ({
+        ...point,
+        crashFreeSessionsPct: metric(point.crashFreeSessionsPct, 0, 100),
+        coldStartP95Ms: positiveMetric(point.coldStartP95Ms),
+        jankRatePct: metric(point.jankRatePct, 0, 100),
+        peakMemoryMb: positiveMetric(point.peakMemoryMb),
+      }),
+    ),
+  };
+}
+
+function normalizeBug(bug: BugItem): BugItem {
+  const rawSev = typeof bug.severity === 'string' ? bug.severity.trim().toUpperCase() : '';
+  const severity: Severity =
+    rawSev === 'P0' || rawSev === 'P1' || rawSev === 'P2'
+      ? rawSev
+      : (bug.severity as Severity);
+
+  const rawPlatforms = Array.isArray(bug.platforms) ? bug.platforms : [];
+  const platforms: Platform[] =
+    rawPlatforms.length === 0
+      ? ['android', 'ios']
+      : Array.from(
+          new Set(
+            rawPlatforms.map((p) => {
+              const lower = typeof p === 'string' ? p.trim().toLowerCase() : '';
+              return lower === 'android' || lower === 'ios' ? (lower as Platform) : p;
+            }),
+          ),
+        );
+
+  return {
+    ...bug,
+    severity,
+    platforms,
   };
 }
 
 /**
- * Turns malformed telemetry (undefined, NaN, wrong type, impossible values) into null, so the
- * evidence rules report it as missing. A bug with no platform recorded applies to both, so it can
- * never go unseen. Returns a new object; the input is never mutated.
+ * Turns malformed telemetry (undefined, NaN, wrong type, impossible values, missing platform
+ * records) into null/empty snapshots so evidence rules report HOLD instead of crashing.
+ * Normalizes recognized platform/severity case variants while preserving unknown values so
+ * blockers.ts can flag them as evidence gaps.
  */
 export function normalizeRelease(release: ReleaseSnapshot): ReleaseSnapshot {
   return {
     ...release,
-    bugs: (release.bugs ?? []).map((bug) =>
-      bug.platforms?.length ? bug : { ...bug, platforms: ['android', 'ios'] },
-    ),
-    complianceChecks: release.complianceChecks ?? [],
+    bugs: (Array.isArray(release.bugs) ? release.bugs : []).map(normalizeBug),
+    complianceChecks: Array.isArray(release.complianceChecks) ? release.complianceChecks : [],
     platforms: {
-      android: normalizeSnapshot(release.platforms.android),
-      ios: normalizeSnapshot(release.platforms.ios),
+      android: normalizeSnapshot(release.platforms?.android, 'android'),
+      ios: normalizeSnapshot(release.platforms?.ios, 'ios'),
     },
   };
 }

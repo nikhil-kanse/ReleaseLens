@@ -38,7 +38,7 @@ export function BugDetailDrawer({
     { value: 'open', label: 'Open', desc: 'Active unresolved defect' },
     { value: 'workaround', label: 'Workaround', desc: 'Mitigated with verified workaround' },
     { value: 'resolved', label: 'Resolved', desc: 'Verified fixed in candidate build' },
-    { value: 'deferred', label: 'Deferred', desc: 'Explicitly deferred with waiver' },
+    { value: 'deferred', label: 'Deferred', desc: 'Deferred (P0 & release-blockers still block)' },
   ];
 
   return (

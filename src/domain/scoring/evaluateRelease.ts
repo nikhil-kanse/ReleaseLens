@@ -280,8 +280,14 @@ export function evaluateRelease(
   policy: ScoringPolicy,
 ): ReadinessEvaluation {
   const release = normalizeRelease(rawRelease);
-  const isSelfComparison = release.status !== 'released' && rawBaseline?.id === release.id;
-  const baseline = rawBaseline && !isSelfComparison ? normalizeRelease(rawBaseline) : null;
+  const isInvalidCandidateBaseline =
+    release.status !== 'released' &&
+    rawBaseline !== null &&
+    (rawBaseline.id === release.id ||
+      rawBaseline.status !== 'released' ||
+      rawBaseline.releaseDate > release.releaseDate);
+  const baseline =
+    rawBaseline && !isInvalidCandidateBaseline ? normalizeRelease(rawBaseline) : null;
 
   if (scope === 'android' || scope === 'ios') {
     return evaluateSinglePlatform(scope, release, baseline, policy);

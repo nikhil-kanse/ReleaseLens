@@ -29,8 +29,8 @@ export function ScoringRulesView({
   const hardGates = [
     {
       id: 'HB-1',
-      title: 'Unresolved P0 Defect',
-      rule: 'Any active P0 bug affecting the platform scope forces NO-GO regardless of weighted score.',
+      title: 'Unresolved P0 or Release-Blocker Defect',
+      rule: 'Any unresolved P0 bug (including deferred) or any bug flagged isReleaseBlocker forces NO-GO regardless of weighted score.',
     },
     {
       id: 'HB-2',
@@ -39,8 +39,8 @@ export function ScoringRulesView({
     },
     {
       id: 'HB-3',
-      title: 'Gate QA Suite Failure',
-      rule: 'Smoke or Critical Flows pass rate < 100%, or any blocker-tagged test failure, forces NO-GO.',
+      title: 'Gate QA Suite or Blocker Failure',
+      rule: 'Smoke or Critical Flows pass rate < 100%, or any suite with blocker-tagged test failures, forces NO-GO.',
     },
     {
       id: 'HB-4',
@@ -73,7 +73,9 @@ export function ScoringRulesView({
       rule: `Regression suite coverage below ${policy.thresholds.minSuiteCoverageForEvidencePct}%.`,
     },
     { id: 'EV-6', title: 'Incomplete Performance Metrics', rule: 'One or more of Cold Start, Jank, Memory, or Binary Size is missing.' },
-    { id: 'EV-7', title: 'Pending Compliance Check', rule: 'Required store or security check is still pending verification.' },
+    { id: 'EV-7', title: 'Pending Compliance Check', rule: 'Required store or security check is still pending verification or missing.' },
+    { id: 'EV-8', title: 'Missing or Invalid Baseline', rule: 'Release candidate has no valid previously shipped baseline for regression comparison.' },
+    { id: 'EV-9', title: 'Malformed Defect Metadata', rule: 'Defect has an unrecognized severity or platform value.' },
   ];
 
   return (
