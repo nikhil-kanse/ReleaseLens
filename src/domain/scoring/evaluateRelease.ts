@@ -273,21 +273,28 @@ function evaluateSinglePlatform(
  * so a healthy platform can never mask a failing or unverified platform.
  * A candidate needs a baseline other than itself; an already released version does not.
  */
+function isValidDateString(d: string | undefined): boolean {
+  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  return !Number.isNaN(Date.parse(d));
+}
+
 export function evaluateRelease(
   rawRelease: ReleaseSnapshot,
-  rawBaseline: ReleaseSnapshot | null,
+  rawBaseline: ReleaseSnapshot | null | undefined,
   scope: PlatformScope,
   policy: ScoringPolicy,
 ): ReadinessEvaluation {
   const release = normalizeRelease(rawRelease);
   const isInvalidCandidateBaseline =
     release.status !== 'released' &&
-    rawBaseline !== null &&
+    rawBaseline != null &&
     (rawBaseline.id === release.id ||
       rawBaseline.status !== 'released' ||
+      !isValidDateString(rawBaseline.releaseDate) ||
+      !isValidDateString(release.releaseDate) ||
       rawBaseline.releaseDate > release.releaseDate);
   const baseline =
-    rawBaseline && !isInvalidCandidateBaseline ? normalizeRelease(rawBaseline) : null;
+    rawBaseline != null && !isInvalidCandidateBaseline ? normalizeRelease(rawBaseline) : null;
 
   if (scope === 'android' || scope === 'ios') {
     return evaluateSinglePlatform(scope, release, baseline, policy);

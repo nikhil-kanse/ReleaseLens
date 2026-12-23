@@ -187,3 +187,83 @@ describe('Phase 2: NO-GO explanation cites failing platform and rule', () => {
     expect(result.narrativeSummary.toLowerCase()).toContain('android');
   });
 });
+
+describe('Phase 2: bug status, null entries, and undefined baseline', () => {
+  it('normalizes case-variant bug status (Resolved) and treats unknown status on P0 as NO_GO + EV-9', () => {
+    const release = healthyCandidate();
+    release.bugs.push({
+      id: 'RL-RES',
+      title: 'Resolved P0',
+      severity: 'P0',
+      // @ts-expect-error testing case variant
+      status: 'Resolved',
+      platforms: ['android'],
+      owner: 'Test',
+      area: 'Core',
+      ageDays: 1,
+      isRegression: false,
+      isReleaseBlocker: true,
+      affectedVersion: release.version,
+      summary: 'Test',
+      reproSteps: ['Step'],
+    });
+    expect(evaluateRelease(release, shippedBaseline(), 'android', DEMO_DEFAULT_POLICY).verdict).toBe('GO');
+
+    const releaseUnknownStatus = healthyCandidate();
+    releaseUnknownStatus.bugs.push({
+      id: 'RL-UNK-ST',
+      title: 'Unknown status P0',
+      severity: 'P0',
+      // @ts-expect-error testing unknown status
+      status: 'triaging',
+      platforms: ['android'],
+      owner: 'Test',
+      area: 'Core',
+      ageDays: 1,
+      isRegression: false,
+      isReleaseBlocker: false,
+      affectedVersion: releaseUnknownStatus.version,
+      summary: 'Test',
+      reproSteps: ['Step'],
+    });
+    const res = evaluateRelease(releaseUnknownStatus, shippedBaseline(), 'android', DEMO_DEFAULT_POLICY);
+    expect(res.verdict).toBe('NO_GO');
+    expect(res.evidenceGaps.some((g) => g.ruleId === 'EV-9')).toBe(true);
+  });
+
+  it('treats unresolved P0 on unknown platform as NO_GO overall', () => {
+    const release = healthyCandidate();
+    release.bugs.push({
+      id: 'RL-UNK-PLAT-P0',
+      title: 'P0 on unknown platform',
+      severity: 'P0',
+      status: 'open',
+      // @ts-expect-error testing unknown platform
+      platforms: ['web'],
+      owner: 'Test',
+      area: 'Core',
+      ageDays: 1,
+      isRegression: false,
+      isReleaseBlocker: true,
+      affectedVersion: release.version,
+      summary: 'Test',
+      reproSteps: ['Step'],
+    });
+    const res = evaluateRelease(release, shippedBaseline(), 'all', DEMO_DEFAULT_POLICY);
+    expect(res.verdict).toBe('NO_GO');
+    expect(res.hardBlockers.some((b) => b.ruleId === 'HB-1')).toBe(true);
+  });
+
+  it('handles undefined baseline, null list entries, and invalid releaseDate without crashing', () => {
+    const release = healthyCandidate();
+    release.releaseDate = 'not-a-date';
+    // @ts-expect-error testing null entries
+    release.bugs.push(null);
+    // @ts-expect-error testing null entries
+    release.complianceChecks.push(null);
+
+    const res = evaluateRelease(release, undefined, 'all', DEMO_DEFAULT_POLICY);
+    expect(res.verdict).toBe('HOLD');
+    expect(res.evidenceGaps.some((g) => g.ruleId === 'EV-8')).toBe(true);
+  });
+});

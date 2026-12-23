@@ -81,14 +81,25 @@ function normalizeSnapshot(
   };
 }
 
-function normalizeBug(bug: BugItem): BugItem {
+function normalizeBug(bug: BugItem | null | undefined): BugItem | null {
+  if (!bug || typeof bug !== 'object') return null;
+
   const rawSev = typeof bug.severity === 'string' ? bug.severity.trim().toUpperCase() : '';
   const severity: Severity =
     rawSev === 'P0' || rawSev === 'P1' || rawSev === 'P2'
       ? rawSev
       : (bug.severity as Severity);
 
-  const rawPlatforms = Array.isArray(bug.platforms) ? bug.platforms : [];
+  const rawStatus = typeof bug.status === 'string' ? bug.status.trim().toLowerCase() : '';
+  const status =
+    rawStatus === 'open' ||
+    rawStatus === 'workaround' ||
+    rawStatus === 'resolved' ||
+    rawStatus === 'deferred'
+      ? rawStatus
+      : (bug.status as BugItem['status']);
+
+  const rawPlatforms = Array.isArray(bug.platforms) ? bug.platforms.filter(Boolean) : [];
   const platforms: Platform[] =
     rawPlatforms.length === 0
       ? ['android', 'ios']
@@ -104,6 +115,7 @@ function normalizeBug(bug: BugItem): BugItem {
   return {
     ...bug,
     severity,
+    status,
     platforms,
   };
 }
@@ -111,14 +123,18 @@ function normalizeBug(bug: BugItem): BugItem {
 /**
  * Turns malformed telemetry (undefined, NaN, wrong type, impossible values, missing platform
  * records) into null/empty snapshots so evidence rules report HOLD instead of crashing.
- * Normalizes recognized platform/severity case variants while preserving unknown values so
- * blockers.ts can flag them as evidence gaps.
+ * Normalizes recognized platform/severity/status case variants while preserving unknown values so
+ * blockers.ts can flag them as evidence gaps. Filters null list entries safely.
  */
 export function normalizeRelease(release: ReleaseSnapshot): ReleaseSnapshot {
   return {
     ...release,
-    bugs: (Array.isArray(release.bugs) ? release.bugs : []).map(normalizeBug),
-    complianceChecks: Array.isArray(release.complianceChecks) ? release.complianceChecks : [],
+    bugs: (Array.isArray(release.bugs) ? release.bugs : [])
+      .map(normalizeBug)
+      .filter((b): b is BugItem => b !== null),
+    complianceChecks: (Array.isArray(release.complianceChecks) ? release.complianceChecks : []).filter(
+      (c) => Boolean(c && typeof c === 'object'),
+    ),
     platforms: {
       android: normalizeSnapshot(release.platforms?.android, 'android'),
       ios: normalizeSnapshot(release.platforms?.ios, 'ios'),

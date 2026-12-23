@@ -140,13 +140,17 @@ export function SeverityBadge({ severity }: { severity: Severity }) {
       border: 'var(--border-default)',
     },
   };
-  const s = styles[severity];
+  const s = styles[severity] ?? {
+    color: 'var(--status-hold)',
+    bg: 'var(--status-hold-bg)',
+    border: 'var(--status-hold-border)',
+  };
   return (
     <span
       className="font-mono-tabular inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] font-semibold"
       style={{ color: s.color, backgroundColor: s.bg, borderColor: s.border }}
     >
-      {severity}
+      {severity || 'Unknown'}
     </span>
   );
 }
@@ -184,7 +188,12 @@ export function BugStatusBadge({
       border: 'var(--status-hold-border)',
     },
   };
-  const m = map[status];
+  const m = map[status] ?? {
+    label: status ? `Unknown (${status})` : 'Unknown',
+    color: 'var(--status-hold)',
+    bg: 'var(--status-hold-bg)',
+    border: 'var(--status-hold-border)',
+  };
   return (
     <span
       className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap"

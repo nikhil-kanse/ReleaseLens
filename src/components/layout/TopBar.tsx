@@ -272,7 +272,14 @@ export function TopBar({
               >
                 <option value="">None (No baseline)</option>
                 {releases
-                  .filter((r) => r.id !== selectedReleaseId)
+                  .filter((r) => {
+                    if (r.id === selectedReleaseId) return false;
+                    const current = releases.find((rel) => rel.id === selectedReleaseId);
+                    if (current && current.status !== 'released') {
+                      return r.status === 'released' && r.releaseDate <= current.releaseDate;
+                    }
+                    return true;
+                  })
                   .map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.version} ({r.status})

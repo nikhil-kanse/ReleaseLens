@@ -65,22 +65,49 @@ export function evaluatePlatformBlockersAndEvidence(
   const evidenceGaps: EvidenceGap[] = [];
   const warnings: WarningFinding[] = [];
 
-  // EV-9: Malformed defect metadata (unknown severity or platform) must never silently pass
+  // EV-9: Malformed defect metadata (unknown severity, status, or platform) must never silently pass
   const validSeverities = new Set(['P0', 'P1', 'P2']);
   const validPlatforms = new Set(['android', 'ios']);
+  const validStatuses = new Set(['open', 'workaround', 'resolved', 'deferred']);
   for (const bug of bugs) {
     const hasBadSeverity = !validSeverities.has(bug.severity);
     const hasBadPlatform = bug.platforms.some((p) => !validPlatforms.has(p));
-    if (hasBadSeverity || hasBadPlatform) {
+    const hasBadStatus = !validStatuses.has(bug.status);
+    if (hasBadSeverity || hasBadPlatform || hasBadStatus) {
       evidenceGaps.push({
         ruleId: 'EV-9',
         title: `Malformed defect metadata (${bug.id})`,
         platform,
-        observed: `${hasBadSeverity ? `severity=${String(bug.severity)}` : ''}${hasBadSeverity && hasBadPlatform ? ', ' : ''}${hasBadPlatform ? `platforms=${bug.platforms.join(',')}` : ''}`,
-        required: 'Valid severity (P0/P1/P2) and platform (android/ios)',
+        observed: [
+          hasBadSeverity ? `severity=${String(bug.severity)}` : '',
+          hasBadStatus ? `status=${String(bug.status)}` : '',
+          hasBadPlatform ? `platforms=${bug.platforms.join(',')}` : '',
+        ]
+          .filter(Boolean)
+          .join(', '),
+        required: 'Valid severity (P0/P1/P2), status, and platform (android/ios)',
         remediationHint: 'Fix malformed defect fields before authorizing release.',
       });
     }
+  }
+
+  // Known unresolved P0 or explicit release blocker on an unknown platform still blocks overall
+  const unknownPlatformBlockers = bugs.filter(
+    (b) =>
+      b.platforms.some((p) => !validPlatforms.has(p)) &&
+      (b.severity === 'P0' || b.isReleaseBlocker) &&
+      isBugActive(b),
+  );
+  if (unknownPlatformBlockers.length > 0) {
+    hardBlockers.push({
+      ruleId: 'HB-1',
+      title: `Unresolved blocker on unknown platform`,
+      platform: 'all',
+      observed: `${unknownPlatformBlockers.map((b) => b.id).join(', ')}`,
+      threshold: '0 unresolved P0 or release-blocker bugs',
+      linkedEntityIds: unknownPlatformBlockers.map((b) => b.id),
+      remediationHint: 'Resolve blocker and assign valid target platform.',
+    });
   }
 
   // HB-1: Unresolved P0 defects (always overrides score)
